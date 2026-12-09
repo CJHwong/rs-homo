@@ -20,18 +20,19 @@ cat <<FORMULA
 class Homo < Formula
   desc "Native macOS Markdown viewer with live streaming"
   homepage "https://github.com/CJHwong/rs-homo"
-  version "${version}"
   license "MIT"
 
   depends_on :macos
 
-  on_arm do
-    url "${base}/homo-macos-arm64"
-    sha256 "$(sha homo-macos-arm64)"
-  end
-  on_intel do
-    url "${base}/homo-macos-amd64"
-    sha256 "$(sha homo-macos-amd64)"
+  on_macos do
+    on_arm do
+      url "${base}/homo-macos-arm64"
+      sha256 "$(sha homo-macos-arm64)"
+    end
+    on_intel do
+      url "${base}/homo-macos-amd64"
+      sha256 "$(sha homo-macos-amd64)"
+    end
   end
 
   def install
