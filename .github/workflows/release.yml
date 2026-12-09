@@ -1,3 +1,6 @@
+# Checks, then builds homo for both Mac architectures when a version tag is pushed,
+# publishes the binaries as a GitHub Release, and updates the Homebrew formula when the
+# HOMEBREW_TAP_KEY secret is set.
 name: Release
 
 on:
@@ -9,54 +12,85 @@ permissions:
   contents: write
 
 jobs:
-  create-release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Create GitHub Release
-        id: create_release
-        uses: softprops/action-gh-release@v1
-        with:
-          name: Release ${{ github.ref_name }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+  checks:
+    uses: ./.github/workflows/rust.yml
 
-  build-and-upload:
-    needs: create-release
-    name: Build and upload for ${{ matrix.target }}
+  build:
+    needs: checks
+    name: Build ${{ matrix.asset_name }}
     runs-on: macos-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-apple-darwin
             asset_name: homo-macos-amd64
           - target: aarch64-apple-darwin
             asset_name: homo-macos-arm64
-
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install stable toolchain
-      uses: actions-rs/toolchain@v1
-      with:
-        profile: minimal
-        toolchain: stable
-        target: ${{ matrix.target }}
-        override: true
+      - uses: actions/checkout@v7
+      - name: Install the Rust target
+        run: rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Rename the binary
+        run: cp target/${{ matrix.target }}/release/homo ${{ matrix.asset_name }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset_name }}
+          path: ${{ matrix.asset_name }}
 
-    - name: Build release binary
-      uses: actions-rs/cargo@v1
-      with:
-        command: build
-        args: --release --target ${{ matrix.target }}
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write the checksums
+        working-directory: dist
+        run: sha256sum homo-macos-* > checksums.txt && cat checksums.txt
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Release $GITHUB_REF_NAME" --generate-notes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: dist/checksums.txt
 
-    - name: Rename binary for upload
-      run: |
-        cp ./target/${{ matrix.target }}/release/homo ./target/${{ matrix.target }}/release/${{ matrix.asset_name }}
-
-    - name: Upload Release Asset
-      uses: softprops/action-gh-release@v1
-      with:
-        files: ./target/${{ matrix.target }}/release/${{ matrix.asset_name }}
+  homebrew:
+    needs: release
+    runs-on: ubuntu-24.04
+    env:
+      # The private half of a deploy key that can write to CJHwong/homebrew-tap only.
+      TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+    steps:
+      - name: Check for the tap key
+        if: env.TAP_KEY == ''
+        run: echo "::warning::HOMEBREW_TAP_KEY is not set. Update Formula/homo.rb in CJHwong/homebrew-tap by hand."
+      - uses: actions/checkout@v7
+        if: env.TAP_KEY != ''
+      - uses: actions/download-artifact@v8
+        if: env.TAP_KEY != ''
+        with:
+          name: checksums
+      - name: Update the formula
+        if: env.TAP_KEY != ''
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          key="$RUNNER_TEMP/tap_key"
+          printf '%s\n' "$TAP_KEY" > "$key"
+          chmod 600 "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone git@github.com:CJHwong/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          sh packaging/homebrew-formula.sh "$version" checksums.txt > tap/Formula/homo.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/homo.rb
+          git commit -m "homo ${version}"
+          git push

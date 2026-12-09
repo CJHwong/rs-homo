@@ -24,7 +24,13 @@ A fast, native macOS Markdown viewer with streaming support. Pipe Markdown to it
 
 ## Install
 
-### Download Pre-built Binary (Recommended)
+### Homebrew (Recommended)
+
+```sh
+brew install CJHwong/tap/homo
+```
+
+### Download Pre-built Binary
 
 Download the latest release for your platform from the [releases page](https://github.com/CJHwong/rs-homo/releases):
 
