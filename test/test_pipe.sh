@@ -85,7 +85,7 @@ run_test "Example.md Streaming" "Streaming example.md line by line with delays"
         echo "$line"
         sleep $DELAY
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md Streaming"
 wait_for_next
@@ -98,7 +98,7 @@ run_test "Example.md Fast" "Streaming example.md with quick delays"
         echo "$line"
         sleep $QUICK_DELAY
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md Fast"
 wait_for_next
@@ -111,7 +111,7 @@ run_test "Example.md Slow" "Streaming example.md with longer delays"
         echo "$line"
         sleep $LONG_DELAY
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md Slow"
 wait_for_next
@@ -129,7 +129,7 @@ run_test "Example.md Batched" "Streaming example.md in small batches"
             sleep $DELAY
         fi
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md Batched"
 wait_for_next
@@ -141,7 +141,7 @@ run_test "Example.md No Delay" "Streaming example.md as fast as possible"
     while IFS= read -r line || [ -n "$line" ]; do
         echo "$line"
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md No Delay"
 wait_for_next
@@ -156,7 +156,7 @@ run_test "Example.md Random Delays" "Streaming example.md with random delays to 
         random_delay=$(echo "scale=1; $RANDOM/32767 * 0.9 + 0.1" | bc -l 2>/dev/null || echo "0.5")
         sleep "$random_delay"
     done < $EXAMPLE_FILE
-} | cargo run --;
+} | cargo run -- --wait;
 
 check_exit_code "Example.md Random Delays"
 

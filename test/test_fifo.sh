@@ -95,7 +95,7 @@ setup_fifo() {
     
     # Start homo in background, reading from the pipe
     echo "🚀 Starting homo process..."
-    cargo run < "$OUTPUT_PIPE" &
+    cargo run -- --wait < "$OUTPUT_PIPE" &
     OUTPUT_PROCESS_PID=$!
     
     echo "🔗 Homo PID: $OUTPUT_PROCESS_PID"

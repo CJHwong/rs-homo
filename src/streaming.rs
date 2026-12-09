@@ -206,29 +206,34 @@ pub fn read_from_file(sender: mpsc::Sender<ContentUpdate>, filename: &str) -> Re
 
     debug!("Reading file content");
     file.read_to_string(&mut buffer)?;
-    let buffer_len = buffer.len();
-    debug!("Read {buffer_len} bytes from file");
+    debug!("Read {} bytes from file", buffer.len());
 
+    send_document(sender, buffer, filename);
+    Ok(())
+}
+
+/// Parses a whole document and sends it to the GUI as one FullReplace.
+/// `source_name` is a local path or an scp-style `host:path`.
+pub fn send_document(sender: mpsc::Sender<ContentUpdate>, markdown: String, source_name: &str) {
     debug!("Parsing markdown");
     let html_content = markdown::parse_markdown_with_theme(
-        &buffer,
+        &markdown,
         &ThemeMode::System,
-        &markdown::base_dir_for(Some(filename)),
+        &markdown::base_dir_for(Some(source_name)),
     );
-    let title = std::path::Path::new(filename)
+    let title = std::path::Path::new(source_name)
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("Untitled")
         .to_string();
-    debug!("File title: {title}");
+    debug!("Document title: {title}");
 
     let document_content =
-        DocumentContent::new(buffer, html_content, title, Some(filename.to_string()));
+        DocumentContent::new(markdown, html_content, title, Some(source_name.to_string()));
 
     debug!("Sending content update to GUI");
     match sender.send(ContentUpdate::FullReplace(document_content)) {
-        Ok(()) => debug!("Successfully sent file content to GUI"),
+        Ok(()) => debug!("Successfully sent document to GUI"),
         Err(e) => error!("Failed to send content to GUI: {e}"),
     }
-    Ok(())
 }

@@ -81,6 +81,23 @@ tail -f README.md | homo
 homo README.md
 ```
 
+### Open a remote file (scp style)
+
+```sh
+homo myserver:notes/todo.md
+homo me@myserver:/srv/docs/README.md
+```
+
+homo runs `ssh <host> cat <path>`, so your `~/.ssh/config` and agent apply. A relative path starts from the remote home directory.
+
+### Keep the terminal attached
+
+homo returns the prompt right away and keeps the window open in the background. Use `--wait` (`-w`) to block until the window closes, for example to see logs:
+
+```sh
+RUST_LOG=debug homo --wait README.md
+```
+
 ---
 
 ## Development
