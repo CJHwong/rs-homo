@@ -3,8 +3,9 @@
 
 use content::ContentUpdate;
 use log::{debug, error, info};
-use source::{RemoteFile, Source};
+use source::Source;
 use std::env;
+use std::fs;
 use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 use std::sync::mpsc;
@@ -29,12 +30,15 @@ struct CliArgs {
     target: Option<String>,
 }
 
-/// What the window shows. Every variant is already checked, so a launch
-/// that reaches the GUI never opens an empty window.
+/// What the window shows. A document is already read, so a launch that
+/// reaches the GUI never opens an empty window.
 enum Launch {
     Pipe,
-    File(String),
-    Remote { name: String, markdown: String },
+    /// `source_name` is the path or `host:path` the user typed.
+    Document {
+        source_name: String,
+        markdown: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -82,30 +86,41 @@ fn prepare_launch(target: Option<&str>) -> Result<Launch, String> {
         }
         return Ok(Launch::Pipe);
     };
+    let markdown = if detach::is_detached_child() {
+        read_from_parent()?
+    } else {
+        read_document(target)?
+    };
+    Ok(Launch::Document {
+        source_name: target.to_string(),
+        markdown,
+    })
+}
+
+/// The parent reads the document before it returns, so a caller may delete
+/// the file right after `homo file.md`, and ssh prompts reach the terminal.
+fn read_document(target: &str) -> Result<String, String> {
     match source::resolve(target)? {
-        Source::Local(path) => Ok(Launch::File(path)),
-        Source::Remote(remote) => Ok(Launch::Remote {
-            name: remote.display_name(),
-            markdown: load_remote(&remote)?,
-        }),
+        Source::Local(path) => {
+            fs::read_to_string(&path).map_err(|error| format!("homo: {path}: {error}"))
+        }
+        Source::Remote(remote) => {
+            info!("Fetching remote file: {}", remote.display_name());
+            source::fetch_remote(&remote)
+        }
     }
 }
 
-/// The parent fetches over ssh while it still owns the terminal. The detached
-/// child gets the same text on stdin, so it never prompts.
-fn load_remote(remote: &RemoteFile) -> Result<String, String> {
-    if !detach::is_detached_child() {
-        info!("Fetching remote file: {}", remote.display_name());
-        return source::fetch_remote(remote);
-    }
+/// The detached child never touches the target again: it may be gone already.
+fn read_from_parent() -> Result<String, String> {
     io::read_to_string(io::stdin())
-        .map_err(|error| format!("homo: cannot read the remote file from the parent: {error}"))
+        .map_err(|error| format!("homo: cannot read the document from the parent: {error}"))
 }
 
 fn detach(cli: &CliArgs, launch: &Launch) -> ExitCode {
     let payload = match launch {
-        Launch::Remote { markdown, .. } => Some(markdown.as_str()),
-        Launch::Pipe | Launch::File(_) => None,
+        Launch::Document { markdown, .. } => Some(markdown.as_str()),
+        Launch::Pipe => None,
     };
     let args: Vec<String> = cli.target.iter().cloned().collect();
     match detach::spawn_detached(&args, payload) {
@@ -136,12 +151,10 @@ fn feed_content(launch: Launch, sender: mpsc::Sender<ContentUpdate>) {
                 error!("Streaming thread failed: {e}");
             }
         }
-        Launch::File(path) => {
-            if let Err(e) = streaming::read_from_file(sender, &path) {
-                error!("File streaming thread failed: {e}");
-            }
-        }
-        Launch::Remote { name, markdown } => streaming::send_document(sender, markdown, &name),
+        Launch::Document {
+            source_name,
+            markdown,
+        } => streaming::send_document(sender, markdown, &source_name),
     }
 }
 

@@ -5,8 +5,7 @@ use crate::error::AppError;
 use crate::gui::types::ThemeMode;
 use crate::markdown;
 use log::{debug, error, info};
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader};
 use std::sync::mpsc;
 
 /// Tracks the state of markdown parsing during streaming
@@ -196,20 +195,6 @@ pub fn read_from_pipe_stateful(sender: mpsc::Sender<ContentUpdate>) -> Result<()
 /// Uses the new stateful line-by-line approach.
 pub fn read_from_pipe(sender: mpsc::Sender<ContentUpdate>) -> Result<(), AppError> {
     read_from_pipe_stateful(sender)
-}
-
-/// Reads the entire file, parses markdown, and sends ContentUpdate to the GUI.
-pub fn read_from_file(sender: mpsc::Sender<ContentUpdate>, filename: &str) -> Result<(), AppError> {
-    debug!("Opening file: {filename}");
-    let mut file = File::open(filename)?;
-    let mut buffer = String::new();
-
-    debug!("Reading file content");
-    file.read_to_string(&mut buffer)?;
-    debug!("Read {} bytes from file", buffer.len());
-
-    send_document(sender, buffer, filename);
-    Ok(())
 }
 
 /// Parses a whole document and sends it to the GUI as one FullReplace.
