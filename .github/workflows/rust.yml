@@ -14,9 +14,9 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Build
-      run: cargo build --verbose
+      run: cargo build --locked --verbose
     - name: Run tests
       run: cargo test --verbose
     - name: Run Clippy
