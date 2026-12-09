@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 pub mod crab;
 mod delegate;
+mod icon;
 pub mod types;
 mod view;
 mod window;

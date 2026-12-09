@@ -287,6 +287,7 @@ impl AppDelegate for GuiDelegate {
     fn did_finish_launching(&self) {
         // Menu setup is handled when the first window is created. Updates
         // that arrived before launch finished are waiting in the queue.
+        crate::gui::icon::set_app_icon();
         LAUNCHED.store(true, Ordering::Release);
         wake_main_thread();
     }

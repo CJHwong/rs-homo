@@ -1,4 +1,5 @@
 use crate::content::DocumentContent;
+use crate::gui::icon::set_represented_file;
 use crate::gui::view::MarkdownView;
 use cacao::appkit::App;
 use cacao::appkit::window::{Window, WindowConfig, WindowStyle};
@@ -82,6 +83,10 @@ pub fn create_main_window_with_content(
     // Calculate and set content-aware window size
     let (width, height) = calculate_window_size(content, is_pipe_mode);
     window.set_content_size(width, height);
+
+    if let Some(file_path) = &content.file_path {
+        set_represented_file(&window, file_path);
+    }
 
     window.set_content_view(&content_view.webview);
 
