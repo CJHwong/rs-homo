@@ -5,7 +5,7 @@ use content::ContentUpdate;
 use log::{debug, error, info};
 use source::{RemoteFile, Source};
 use std::env;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
@@ -77,7 +77,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> CliArgs {
 
 fn prepare_launch(target: Option<&str>) -> Result<Launch, String> {
     let Some(target) = target else {
-        if atty::is(atty::Stream::Stdin) {
+        if io::stdin().is_terminal() {
             return Err(USAGE.to_string());
         }
         return Ok(Launch::Pipe);
