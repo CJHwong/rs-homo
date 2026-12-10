@@ -232,10 +232,10 @@ fn filter_destination<'e>(mut event: Event<'e>, base_dir: Option<&Path>) -> Even
                 .map(|url| url.into_owned().into())
                 .unwrap_or_else(|| "".into());
         }
-        Event::Start(Tag::Link { dest_url, .. }) => {
-            if filter_url_attribute("a", "href", dest_url, base_dir).is_none() {
-                *dest_url = "".into();
-            }
+        Event::Start(Tag::Link { dest_url, .. })
+            if filter_url_attribute("a", "href", dest_url, base_dir).is_none() =>
+        {
+            *dest_url = "".into();
         }
         _ => {}
     }
