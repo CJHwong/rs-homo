@@ -9,9 +9,14 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 const DETACHED_ENV: &str = "HOMO_DETACHED";
+const REMOTE_DOCUMENT_ENV: &str = "HOMO_DETACHED_REMOTE";
 
 pub fn is_detached_child() -> bool {
     env::var_os(DETACHED_ENV).is_some()
+}
+
+pub fn is_remote_document() -> bool {
+    env::var_os(REMOTE_DOCUMENT_ENV).is_some()
 }
 
 /// Starts the background copy and returns without waiting for it.
@@ -20,14 +25,22 @@ pub fn is_detached_child() -> bool {
 /// is set, the child reads that text from stdin instead: this carries a remote
 /// file that the parent already fetched while the terminal was still attached.
 /// Its own process group keeps Ctrl-C in the shell away from the window.
-pub fn spawn_detached(args: &[String], stdin_payload: Option<&str>) -> io::Result<()> {
+pub fn spawn_detached(
+    args: &[String],
+    stdin_payload: Option<&str>,
+    remote: bool,
+) -> io::Result<()> {
     let mut command = Command::new(env::current_exe()?);
     command
         .args(args)
         .env(DETACHED_ENV, "1")
+        .env_remove(REMOTE_DOCUMENT_ENV)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
+    if remote {
+        command.env(REMOTE_DOCUMENT_ENV, "1");
+    }
     if stdin_payload.is_some() {
         command.stdin(Stdio::piped());
     }

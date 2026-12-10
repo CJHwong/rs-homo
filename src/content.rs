@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 use crate::gui::types::StylePreferences;
 use crate::markdown;
@@ -24,17 +25,25 @@ pub struct DocumentContent {
     #[allow(dead_code)]
     pub title: String,
     pub file_path: Option<String>,
+    pub image_base: Option<PathBuf>,
     pub style_preferences: StylePreferences,
 }
 
 impl DocumentContent {
-    pub fn new(markdown: String, html: String, title: String, file_path: Option<String>) -> Self {
+    pub fn new(
+        markdown: String,
+        html: String,
+        title: String,
+        file_path: Option<String>,
+        image_base: Option<PathBuf>,
+    ) -> Self {
         Self {
             markdown,
             html,
             mode: ViewMode::default(),
             title,
             file_path,
+            image_base,
             style_preferences: StylePreferences::default(),
         }
     }
@@ -44,7 +53,7 @@ impl DocumentContent {
         self.html = markdown::parse_markdown_with_theme(
             &self.markdown,
             &self.style_preferences.theme,
-            &markdown::base_dir_for(self.file_path.as_deref()),
+            self.image_base.as_deref(),
         );
     }
 }

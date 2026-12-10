@@ -38,6 +38,7 @@ enum Launch {
     Document {
         source_name: String,
         markdown: String,
+        remote: bool,
     },
 }
 
@@ -86,21 +87,24 @@ fn prepare_launch(target: Option<&str>) -> Result<Launch, String> {
         }
         return Ok(Launch::Pipe);
     };
-    let markdown = if detach::is_detached_child() {
-        read_from_parent()?
+    let (markdown, remote) = if detach::is_detached_child() {
+        (read_from_parent()?, detach::is_remote_document())
     } else {
-        read_document(target)?
+        let source = source::resolve(target)?;
+        let remote = matches!(source, Source::Remote(_));
+        (read_document(source)?, remote)
     };
     Ok(Launch::Document {
         source_name: target.to_string(),
         markdown,
+        remote,
     })
 }
 
 /// The parent reads the document before it returns, so a caller may delete
 /// the file right after `homo file.md`, and ssh prompts reach the terminal.
-fn read_document(target: &str) -> Result<String, String> {
-    match source::resolve(target)? {
+fn read_document(source: Source) -> Result<String, String> {
+    match source {
         Source::Local(path) => {
             fs::read_to_string(&path).map_err(|error| format!("homo: {path}: {error}"))
         }
@@ -118,12 +122,14 @@ fn read_from_parent() -> Result<String, String> {
 }
 
 fn detach(cli: &CliArgs, launch: &Launch) -> ExitCode {
-    let payload = match launch {
-        Launch::Document { markdown, .. } => Some(markdown.as_str()),
-        Launch::Pipe => None,
+    let (payload, remote) = match launch {
+        Launch::Document {
+            markdown, remote, ..
+        } => (Some(markdown.as_str()), *remote),
+        Launch::Pipe => (None, false),
     };
     let args: Vec<String> = cli.target.iter().cloned().collect();
-    match detach::spawn_detached(&args, payload) {
+    match detach::spawn_detached(&args, payload, remote) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("homo: cannot start the viewer in the background: {error}");
@@ -154,7 +160,8 @@ fn feed_content(launch: Launch, sender: mpsc::Sender<ContentUpdate>) {
         Launch::Document {
             source_name,
             markdown,
-        } => streaming::send_document(sender, markdown, &source_name),
+            remote,
+        } => streaming::send_document(sender, markdown, &source_name, remote),
     }
 }
 

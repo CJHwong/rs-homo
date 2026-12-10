@@ -141,8 +141,13 @@ pub fn read_from_pipe_stateful(sender: mpsc::Sender<ContentUpdate>) -> Result<()
                 }
             } else {
                 // First update: use FullReplace to establish initial content
-                let document_content =
-                    DocumentContent::new(content, html_content, "Piped Input".to_string(), None);
+                let document_content = DocumentContent::new(
+                    content,
+                    html_content,
+                    "Piped Input".to_string(),
+                    None,
+                    Some(markdown::base_dir_for(None)),
+                );
                 ContentUpdate::FullReplace(document_content)
             };
 
@@ -176,8 +181,13 @@ pub fn read_from_pipe_stateful(sender: mpsc::Sender<ContentUpdate>) -> Result<()
             }
         } else {
             // Final content is also the first content
-            let document_content =
-                DocumentContent::new(content, html_content, "Piped Input".to_string(), None);
+            let document_content = DocumentContent::new(
+                content,
+                html_content,
+                "Piped Input".to_string(),
+                None,
+                Some(markdown::base_dir_for(None)),
+            );
             ContentUpdate::FullReplace(document_content)
         };
 
@@ -199,13 +209,16 @@ pub fn read_from_pipe(sender: mpsc::Sender<ContentUpdate>) -> Result<(), AppErro
 
 /// Parses a whole document and sends it to the GUI as one FullReplace.
 /// `source_name` is a local path or an scp-style `host:path`.
-pub fn send_document(sender: mpsc::Sender<ContentUpdate>, markdown: String, source_name: &str) {
+pub fn send_document(
+    sender: mpsc::Sender<ContentUpdate>,
+    markdown: String,
+    source_name: &str,
+    remote: bool,
+) {
     debug!("Parsing markdown");
-    let html_content = markdown::parse_markdown_with_theme(
-        &markdown,
-        &ThemeMode::System,
-        &markdown::base_dir_for(Some(source_name)),
-    );
+    let image_base = (!remote).then(|| markdown::base_dir_for(Some(source_name)));
+    let html_content =
+        markdown::parse_markdown_with_theme(&markdown, &ThemeMode::System, image_base.as_deref());
     let title = std::path::Path::new(source_name)
         .file_name()
         .and_then(|name| name.to_str())
@@ -213,8 +226,13 @@ pub fn send_document(sender: mpsc::Sender<ContentUpdate>, markdown: String, sour
         .to_string();
     debug!("Document title: {title}");
 
-    let document_content =
-        DocumentContent::new(markdown, html_content, title, Some(source_name.to_string()));
+    let document_content = DocumentContent::new(
+        markdown,
+        html_content,
+        title,
+        (!remote).then(|| source_name.to_string()),
+        image_base,
+    );
 
     debug!("Sending content update to GUI");
     match sender.send(ContentUpdate::FullReplace(document_content)) {
