@@ -1,4 +1,4 @@
-use ammonia::Builder;
+use ammonia::{Builder, Url};
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -21,22 +21,36 @@ fn is_data_url(value: &str) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
 }
 
+pub fn external_link_url(value: &str) -> Option<Url> {
+    Url::parse(value)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https" | "mailto"))
+}
+
 /// Embed local `<img src>` files, and keep `data:` URLs only where they
 /// are an image. A `data:text/html` link is a script vector; an image is not.
 fn filter_url_attribute<'u>(
     element: &str,
     attribute: &str,
     value: &'u str,
-    base_dir: &Path,
+    base_dir: Option<&Path>,
 ) -> Option<Cow<'u, str>> {
-    let is_img_src = element == "img" && attribute == "src";
-    if is_img_src {
-        if is_data_url(value) && !value.trim_start()[5..].starts_with("image/") {
+    if element == "img" && attribute == "src" {
+        if is_data_url(value) {
+            return value.trim_start()[5..]
+                .starts_with("image/")
+                .then_some(Cow::Borrowed(value));
+        }
+        if external_link_url(value).is_some_and(|url| matches!(url.scheme(), "http" | "https")) {
+            return Some(Cow::Borrowed(value));
+        }
+        let base_dir = base_dir?;
+        if Url::parse(value).is_ok() || value.starts_with("//") {
             return None;
         }
         return Some(embed_local_image(value, base_dir).map_or(Cow::Borrowed(value), Cow::Owned));
     }
-    if (attribute == "href" || attribute == "src") && is_data_url(value) {
+    if attribute == "href" && !(value.starts_with('#') || external_link_url(value).is_some()) {
         return None;
     }
     Some(Cow::Borrowed(value))
@@ -44,7 +58,7 @@ fn filter_url_attribute<'u>(
 
 /// Build an ammonia sanitizer that allows safe structural HTML tags
 /// but strips dangerous elements like <script>, <iframe>, event handlers, etc.
-fn html_sanitizer(base_dir: &Path) -> Builder<'static> {
+fn html_sanitizer(base_dir: Option<&Path>) -> Builder<'static> {
     let mut allowed_tags: HashSet<&str> = HashSet::new();
     // Standard safe inline/block tags
     for tag in &[
@@ -124,9 +138,9 @@ fn html_sanitizer(base_dir: &Path) -> Builder<'static> {
         .url_schemes(HashSet::from(["http", "https", "mailto", "data"]))
         .link_rel(Some("noopener noreferrer"))
         .strip_comments(true);
-    let base_dir = base_dir.to_path_buf();
+    let base_dir = base_dir.map(Path::to_path_buf);
     builder.attribute_filter(move |element, attribute, value| {
-        filter_url_attribute(element, attribute, value, &base_dir)
+        filter_url_attribute(element, attribute, value, base_dir.as_deref())
     });
     builder
 }
@@ -197,7 +211,7 @@ fn heading_level_to_u8(level: HeadingLevel) -> u8 {
 ///
 /// Enables GitHub-style extensions like tables, footnotes, strikethrough, and task lists.
 pub fn parse_markdown(markdown_input: &str) -> String {
-    parse_markdown_with_theme(markdown_input, &ThemeMode::System, Path::new("."))
+    parse_markdown_with_theme(markdown_input, &ThemeMode::System, Some(Path::new(".")))
 }
 
 /// Whether `event` can appear in a paragraph that holds only images:
@@ -210,24 +224,22 @@ fn is_image_row_event(event: &Event) -> bool {
     }
 }
 
-/// Rewrite a markdown image to point at its embedded bytes, if it is local.
-fn embed_image_event<'e>(event: Event<'e>, base_dir: &Path) -> Event<'e> {
-    let Event::Start(Tag::Image {
-        link_type,
-        dest_url,
-        title,
-        id,
-    }) = event
-    else {
-        return event;
-    };
-    let dest_url = embed_local_image(&dest_url, base_dir).map_or(dest_url, Into::into);
-    Event::Start(Tag::Image {
-        link_type,
-        dest_url,
-        title,
-        id,
-    })
+/// Apply the same URL policy to raw HTML and Markdown.
+fn filter_destination<'e>(mut event: Event<'e>, base_dir: Option<&Path>) -> Event<'e> {
+    match &mut event {
+        Event::Start(Tag::Image { dest_url, .. }) => {
+            *dest_url = filter_url_attribute("img", "src", dest_url, base_dir)
+                .map(|url| url.into_owned().into())
+                .unwrap_or_else(|| "".into());
+        }
+        Event::Start(Tag::Link { dest_url, .. }) => {
+            if filter_url_attribute("a", "href", dest_url, base_dir).is_none() {
+                *dest_url = "".into();
+            }
+        }
+        _ => {}
+    }
+    event
 }
 
 /// Parses a string of Markdown text and converts it into an HTML string with theme-aware syntax highlighting.
@@ -235,7 +247,7 @@ fn embed_image_event<'e>(event: Event<'e>, base_dir: &Path) -> Event<'e> {
 pub fn parse_markdown_with_theme(
     markdown_input: &str,
     theme_mode: &ThemeMode,
-    base_dir: &Path,
+    base_dir: Option<&Path>,
 ) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -248,7 +260,7 @@ pub fn parse_markdown_with_theme(
     let mut sanitizer: Option<Builder> = None;
 
     let parser =
-        Parser::new_ext(markdown_input, options).map(|event| embed_image_event(event, base_dir));
+        Parser::new_ext(markdown_input, options).map(|event| filter_destination(event, base_dir));
     let mut html_output = String::new();
     let mut code_block_text = String::new();
     let mut code_block_language = String::new();
@@ -571,6 +583,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_markdown_links_keep_web_urls_and_drop_unknown_schemes() {
+        let html = parse_markdown("[Web](https://example.com) [Unknown](test-scheme:example)");
+        assert!(html.contains(r#"href="https://example.com""#));
+        assert!(!html.contains("test-scheme:"));
+        assert!(html.contains("Unknown"));
+    }
+
+    #[test]
+    fn test_remote_document_does_not_load_local_images() {
+        let html = parse_markdown_with_theme(
+            "![dot](img/dot.png)\n\n<img src=\"img/dot.png\">",
+            &ThemeMode::Light,
+            None,
+        );
+        assert!(html.contains("dot"));
+        assert!(!html.contains("img/dot.png"));
+    }
+
     /// A fixture directory holding one tiny PNG; unique per test so tests
     /// run in parallel without clobbering each other.
     fn image_fixture(test_name: &str) -> std::path::PathBuf {
@@ -581,7 +612,7 @@ mod tests {
     }
 
     fn render_in(markdown: &str, dir: &std::path::Path) -> String {
-        parse_markdown_with_theme(markdown, &ThemeMode::Light, dir)
+        parse_markdown_with_theme(markdown, &ThemeMode::Light, Some(dir))
     }
 
     #[test]

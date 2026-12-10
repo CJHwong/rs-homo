@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::content::{DocumentContent, ViewMode};
 use crate::markdown;
 use crate::plugins::{PluginContext, manager::PLUGIN_MANAGER};
-use cacao::webview::{InjectAt, WebView, WebViewConfig, WebViewDelegate};
+use cacao::webview::{
+    InjectAt, NavigationAction, NavigationPolicy, WebView, WebViewConfig, WebViewDelegate,
+};
 use log::{debug, info};
 
 /// Stores the last known scroll ratio (0.0–1.0) as AtomicU64 bits so it can
@@ -78,7 +80,7 @@ const LINK_INTERCEPTOR_JS: &str = r#"
                     }
                     return;
                 }
-                if (target.href && target.href.startsWith('http')) {
+                if (target.href && /^(https?:|mailto:)/i.test(target.href)) {
                     e.preventDefault();
                     window.webkit.messageHandlers.linkClicked.postMessage(target.href);
                 }
@@ -455,16 +457,29 @@ fn generate_scripts_html(content: &DocumentContent) -> String {
 pub struct LinkOpenerDelegate;
 
 impl WebViewDelegate for LinkOpenerDelegate {
+    fn policy_for_navigation_action<F: Fn(NavigationPolicy)>(
+        &self,
+        action: NavigationAction,
+        handler: F,
+    ) {
+        let url = action.request.absolute_url();
+        handler(if url == "about:blank" {
+            NavigationPolicy::Allow
+        } else {
+            NavigationPolicy::Cancel
+        });
+    }
+
     fn on_message(&self, name: &str, body: &str) {
         debug!("Received message: name='{}', body_len={}", name, body.len());
         match name {
             "linkClicked" => {
-                let url = body;
-                if url.starts_with("http://") || url.starts_with("https://") {
-                    info!("Opening external link: {url}");
-                    open::that(url).ok();
+                if let Some(url) = markdown::external_link_url(body) {
+                    if let Err(error) = open::that(url.as_str()) {
+                        log::warn!("Could not open external link: {error}");
+                    }
                 } else {
-                    debug!("Blocked non-HTTP URL scheme: {url}");
+                    debug!("Blocked an external link with an unsupported scheme");
                 }
             }
             // Receives base64-encoded PNG data from the Mermaid plugin's
@@ -742,6 +757,7 @@ setTimeout(function() {{
             mode: new_mode.clone(),
             title: "Toggle Mode".to_string(),
             file_path: None,
+            image_base: None,
             style_preferences: style_preferences.clone(),
         });
 
